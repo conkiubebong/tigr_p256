@@ -1,14 +1,23 @@
 {
-    "name":  "tigr-p256",
-    "description":  "NIST P-256 ECDH and ECDSA (RFC 6979, SEC1, DER) for Tigr.",
-    "latest":  "",
-    "versions":  {
-
-                 },
-    "imports":  [
-                    "p256"
-                ],
-    "verified_targets":  [
-
-                         ]
+  "name": "tigr-p256",
+  "description": "NIST P-256 ECDH and ECDSA (RFC 6979, SEC1, DER) for Tigr.",
+  "latest": "v0.1.0",
+  "versions": {
+    "v0.1.0": {
+      "url": "https://github.com/conkiubebong/tigr-p256/releases/download/v0.1.0/tigr-p256-v0.1.0.zip",
+      "sha256": "c5d2e275f95c92c2765941b88436d4b5f7064a877aa6737ab7e68080badc75c3",
+      "date": "2026-12-12",
+      "dependencies": {
+        "tigr-sha256": "v0.2.1",
+        "tigr-hmac": "v0.1.0"
+      }
+    }
+  },
+  "imports": [
+    "p256"
+  ],
+  "verified_targets": [
+    "windows-x64",
+    "linux-x64"
+  ]
 }
