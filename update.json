@@ -1,0 +1,10 @@
+{
+  "name": "tigr-noise",
+  "description": "Noise Protocol Framework: handshake patterns, cipher state and key derivation.",
+  "latest": "",
+  "versions": {},
+  "imports": [
+    "noise"
+  ],
+  "verified_targets": []
+}
