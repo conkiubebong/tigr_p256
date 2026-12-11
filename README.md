@@ -1,15 +1,15 @@
-# tigr-noise
+# tigr-p256
 
-Noise Protocol Framework: handshake patterns, cipher state and key derivation.
+NIST P-256: ECDH and ECDSA.
 
 ## Install
 
 ```sh
-daomai install tigr-noise
+daomai install tigr-p256
 ```
 
 ## Import
 
 ```python
-import noise
+import p256
 ```

@@ -2,7 +2,7 @@
 
 ## Capabilities
 
-Distribution `tigr-noise` exposes `import noise`.
+Distribution `tigr-p256` exposes `import p256`.
 
 | Capability | Public API | Verified targets |
 | --- | --- | --- |

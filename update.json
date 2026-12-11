@@ -1,10 +1,10 @@
 {
-  "name": "tigr-noise",
-  "description": "Noise Protocol Framework: handshake patterns, cipher state and key derivation.",
+  "name": "tigr-p256",
+  "description": "NIST P-256: ECDH and ECDSA.",
   "latest": "",
   "versions": {},
   "imports": [
-    "noise"
+    "p256"
   ],
   "verified_targets": []
 }
