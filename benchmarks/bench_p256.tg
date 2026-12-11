@@ -1,0 +1,35 @@
+﻿# Time of P-256 operations.
+#   daomai build benchmarks/bench_p256.tg --path . --path ../tigr-sha256 --path ../tigr-hmac --release -o bench.exe
+import time
+from p256 import public_key, ecdh, ecdsa_sign, ecdsa_verify
+
+def main() -> None:
+    k: list[int] = []
+    for i in range(32):
+        k.append(i + 1)
+    pub = public_key(k)
+    d: list[int] = []
+    for i in range(32):
+        d.append(255 - i)
+    t0: float = time.monotonic()
+    for i in range(5):
+        pub2 = public_key(k)
+    t1: float = time.monotonic()
+    print("public key / scalar mult base: " + str((t1 - t0) / 5 * 1000.0) + " ms")
+    t2: float = time.monotonic()
+    for i in range(5):
+        s = ecdh(k, pub)
+    t3: float = time.monotonic()
+    print("ecdh: " + str((t3 - t2) / 5 * 1000.0) + " ms")
+    t4: float = time.monotonic()
+    for i in range(5):
+        sig = ecdsa_sign(k, d)
+    t5: float = time.monotonic()
+    print("ecdsa sign: " + str((t5 - t4) / 5 * 1000.0) + " ms")
+    t6: float = time.monotonic()
+    for i in range(5):
+        ok = ecdsa_verify(pub, d, sig)
+    t7: float = time.monotonic()
+    print("ecdsa verify: " + str((t7 - t6) / 5 * 1000.0) + " ms " + str(ok))
+
+main()

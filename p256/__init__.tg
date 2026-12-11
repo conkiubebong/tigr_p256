@@ -1,0 +1,289 @@
+﻿# NIST P-256 (secp256r1): ECDH and ECDSA.
+#
+#   from p256 import public_key, ecdh, ecdsa_sign, ecdsa_verify
+#   pub = public_key(priv)                 # 65 bytes: 04 || X || Y
+#   shared = ecdh(priv, peer_pub)          # 32 bytes (the X coordinate); ValueError on a bad point
+#   sig = ecdsa_sign(priv, digest)         # 64 bytes r || s, deterministic (RFC 6979, HMAC-SHA256)
+#   ok = ecdsa_verify(pub, digest, sig)
+#
+# Keys and digests are list[int] of bytes. A private key is a 32-byte
+# big-endian integer in 1 .. n-1; produce it from a cryptographically secure
+# random source (this module has none), for example by rejection sampling.
+# The ECDSA digest is the hash of the message computed by the caller (any
+# length; the leftmost 256 bits are used, as in FIPS 186-5).
+
+from p256._curve import Curve, Pt
+from p256._mont import limbs_from_bytes_be, limbs_to_bytes_be, limbs_cmp
+from hmac import Hmac
+from sha2 import new_hasher
+from subtle import ct_eq_bytes
+
+CURVE: Curve = Curve()
+
+def _is_valid_scalar(k: list[int]) -> bool:
+    if len(k) != 32:
+        return False
+    kl = limbs_from_bytes_be(k)
+    zero = [0] * 9
+    if limbs_cmp(kl, zero) == 0:
+        return False
+    return limbs_cmp(kl, CURVE.n_limbs) < 0
+
+def is_valid_private_key(priv: list[int]) -> bool:
+    return _is_valid_scalar(priv)
+
+def public_key(priv: list[int]) -> list[int]:
+    # 65-byte uncompressed SEC1 public key. ValueError for an invalid private key.
+    if not _is_valid_scalar(priv):
+        raise ValueError("p256: invalid private key")
+    return CURVE.encode_point(CURVE.scalar_mult(priv, CURVE.generator()))
+
+def public_key_compressed(priv: list[int]) -> list[int]:
+    full = public_key(priv)
+    out: list[int] = [2 + (full[64] & 1)]
+    i = 1
+    while i < 33:
+        out.append(full[i])
+        i = i + 1
+    return out
+
+def parse_public_key(data: list[int]) -> list[int]:
+    # Validate a SEC1 point (compressed or uncompressed) and return it in the
+    # 65-byte uncompressed form. ValueError when it is not a point on the curve.
+    pts = CURVE.decode_point(data)
+    if len(pts) == 0:
+        raise ValueError("p256: invalid public key")
+    return CURVE.encode_point(pts[0])
+
+def ecdh(priv: list[int], peer_public: list[int]) -> list[int]:
+    # The X coordinate of priv * peer_public (32 bytes), as TLS and Go's crypto/ecdh use it.
+    if not _is_valid_scalar(priv):
+        raise ValueError("p256: invalid private key")
+    pts = CURVE.decode_point(peer_public)
+    if len(pts) == 0:
+        raise ValueError("p256: invalid public key")
+    r = CURVE.scalar_mult(priv, pts[0])
+    xy = CURVE.to_affine_bytes(r)
+    if len(xy[0]) == 0:
+        raise ValueError("p256: shared point at infinity")
+    return xy[0]
+
+# ---- ECDSA -----------------------------------------------------------------
+
+def _digest_to_scalar_bytes(digest: list[int]) -> list[int]:
+    # leftmost 256 bits, left padded with zeros when shorter (bits2int, RFC 6979 2.3.2)
+    out: list[int] = []
+    if len(digest) >= 32:
+        i = 0
+        while i < 32:
+            out.append(digest[i])
+            i = i + 1
+        return out
+    i = 0
+    while i < 32 - len(digest):
+        out.append(0)
+        i = i + 1
+    for b in digest:
+        out.append(b)
+    return out
+
+def _mod_n_bytes(b32: list[int]) -> list[int]:
+    # b32 mod n as 32 bytes (b32 < 2**256 < 2n, so one conditional subtraction)
+    fn = CURVE.fn
+    return limbs_to_bytes_be(fn.from_mont(fn.to_mont(limbs_from_bytes_be(b32))), 32)
+
+# RFC 6979 section 3.2 with the hash `hash_name` for HMAC (qlen = 256).
+def _rfc6979_k(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
+    hlen = new_hasher(hash_name).digest_size
+    x = priv
+    h1 = _mod_n_bytes(_digest_to_scalar_bytes(digest))
+    v: list[int] = []
+    k: list[int] = []
+    i = 0
+    while i < hlen:
+        v.append(1)
+        k.append(0)
+        i = i + 1
+    msg: list[int] = []
+    for b in v:
+        msg.append(b)
+    msg.append(0)
+    for b in x:
+        msg.append(b)
+    for b in h1:
+        msg.append(b)
+    k = Hmac(hash_name, k).mac(msg)
+    v = Hmac(hash_name, k).mac(v)
+    msg = []
+    for b in v:
+        msg.append(b)
+    msg.append(1)
+    for b in x:
+        msg.append(b)
+    for b in h1:
+        msg.append(b)
+    k = Hmac(hash_name, k).mac(msg)
+    v = Hmac(hash_name, k).mac(v)
+    while True:
+        t: list[int] = []
+        while len(t) < 32:
+            v = Hmac(hash_name, k).mac(v)
+            for b in v:
+                t.append(b)
+        cand = _digest_to_scalar_bytes(t)
+        if _is_valid_scalar(cand):
+            return cand
+        msg = []
+        for b in v:
+            msg.append(b)
+        msg.append(0)
+        k = Hmac(hash_name, k).mac(msg)
+        v = Hmac(hash_name, k).mac(v)
+
+def ecdsa_sign_with_nonce(priv: list[int], digest: list[int], nonce: list[int]) -> list[int]:
+    # Sign with a caller-chosen nonce k (32 bytes, 1 .. n-1). A nonce must be
+    # secret, unique and unbiased; prefer ecdsa_sign. ValueError if k is invalid
+    # or the signature would have r = 0 or s = 0.
+    if not _is_valid_scalar(priv):
+        raise ValueError("p256: invalid private key")
+    if not _is_valid_scalar(nonce):
+        raise ValueError("p256: invalid nonce")
+    fn = CURVE.fn
+    rp = CURVE.scalar_mult(nonce, CURVE.generator())
+    xy = CURVE.to_affine_bytes(rp)
+    r_m = fn.to_mont(limbs_from_bytes_be(xy[0]))
+    e_m = fn.to_mont(limbs_from_bytes_be(_digest_to_scalar_bytes(digest)))
+    d_m = fn.to_mont(limbs_from_bytes_be(priv))
+    k_m = fn.to_mont(limbs_from_bytes_be(nonce))
+    kinv = fn.pow_public(k_m, CURVE.n_minus_2)
+    s_m = fn.mul(kinv, fn.add(e_m, fn.mul(r_m, d_m)))
+    if fn.is_zero(r_m) == 1 or fn.is_zero(s_m) == 1:
+        raise ValueError("p256: degenerate signature, pick another nonce")
+    out = limbs_to_bytes_be(fn.from_mont(r_m), 32)
+    for b in limbs_to_bytes_be(fn.from_mont(s_m), 32):
+        out.append(b)
+    return out
+
+def ecdsa_sign(priv: list[int], digest: list[int]) -> list[int]:
+    # Deterministic ECDSA (RFC 6979) with HMAC-SHA256. Returns r || s (64 bytes).
+    return ecdsa_sign_hash(priv, digest, "sha256")
+
+def ecdsa_sign_hash(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
+    # Same with the HMAC hash named by `hash_name` ("sha256", "sha384", "sha512").
+    if not _is_valid_scalar(priv):
+        raise ValueError("p256: invalid private key")
+    k = _rfc6979_k(priv, digest, hash_name)
+    return ecdsa_sign_with_nonce(priv, digest, k)
+
+def ecdsa_verify(public: list[int], digest: list[int], sig: list[int]) -> bool:
+    # True when sig (r || s, 64 bytes) is a valid signature of `digest` under
+    # the SEC1-encoded public key. Never raises on bad input: it returns False.
+    if len(sig) != 64:
+        return False
+    if not _is_valid_scalar(sig[0:32]) or not _is_valid_scalar(sig[32:64]):
+        return False
+    pts = CURVE.decode_point(public)
+    if len(pts) == 0:
+        return False
+    fn = CURVE.fn
+    r_m = fn.to_mont(limbs_from_bytes_be(sig[0:32]))
+    s_m = fn.to_mont(limbs_from_bytes_be(sig[32:64]))
+    e_m = fn.to_mont(limbs_from_bytes_be(_digest_to_scalar_bytes(digest)))
+    w = fn.pow_public(s_m, CURVE.n_minus_2)
+    u1 = limbs_to_bytes_be(fn.from_mont(fn.mul(e_m, w)), 32)
+    u2 = limbs_to_bytes_be(fn.from_mont(fn.mul(r_m, w)), 32)
+    p1 = CURVE.scalar_mult(u1, CURVE.generator())
+    p2 = CURVE.scalar_mult(u2, pts[0])
+    sm = CURVE.add(p1, p2)
+    xy = CURVE.to_affine_bytes(sm)
+    if len(xy[0]) == 0:
+        return False
+    xn = limbs_to_bytes_be(fn.from_mont(fn.to_mont(limbs_from_bytes_be(xy[0]))), 32)
+    return ct_eq_bytes(xn, sig[0:32])
+
+def ecdsa_verify_message(public: list[int], message: list[int], sig: list[int], hash_name: str) -> bool:
+    h = new_hasher(hash_name)
+    h.update(message)
+    return ecdsa_verify(public, h.digest(), sig)
+
+# ---- DER signatures (ASN.1 SEQUENCE { INTEGER r, INTEGER s }) -----------------
+
+def _der_int(b32: list[int]) -> list[int]:
+    i = 0
+    while i < 31 and b32[i] == 0:
+        i = i + 1
+    body: list[int] = []
+    if b32[i] >= 128:
+        body.append(0)
+    while i < 32:
+        body.append(b32[i])
+        i = i + 1
+    out: list[int] = [2, len(body)]
+    for b in body:
+        out.append(b)
+    return out
+
+def sig_to_der(sig: list[int]) -> list[int]:
+    if len(sig) != 64:
+        raise ValueError("p256: signature must be 64 bytes")
+    r = _der_int(sig[0:32])
+    s = _der_int(sig[32:64])
+    n = len(r) + len(s)
+    out: list[int] = [0x30]
+    if n >= 128:
+        out.append(0x81)
+    out.append(n)
+    for b in r:
+        out.append(b)
+    for b in s:
+        out.append(b)
+    return out
+
+def _der_read_int(d: list[int], pos: int) -> list[list[int]]:
+    # Returns [32-byte value, [next position]] or [] on malformed input.
+    if pos + 2 > len(d) or d[pos] != 2:
+        return []
+    ln = d[pos + 1]
+    if ln == 0 or ln > 33 or pos + 2 + ln > len(d):
+        return []
+    body = d[pos + 2:pos + 2 + ln]
+    if body[0] >= 128:
+        return []
+    if ln > 1 and body[0] == 0 and body[1] < 128:
+        return []
+    while len(body) > 0 and body[0] == 0 and len(body) > 32:
+        body = body[1:]
+    if len(body) > 32:
+        return []
+    padded: list[int] = []
+    while len(padded) + len(body) < 32:
+        padded.append(0)
+    for b in body:
+        padded.append(b)
+    return [padded, [pos + 2 + ln]]
+
+def sig_from_der(der: list[int]) -> list[int]:
+    # Strict DER to r || s (64 bytes). Returns an empty list when malformed.
+    if len(der) < 8 or der[0] != 0x30:
+        return []
+    pos = 2
+    total = der[1]
+    if der[1] == 0x81:
+        total = der[2]
+        pos = 3
+    elif der[1] >= 128:
+        return []
+    if pos + total != len(der):
+        return []
+    a = _der_read_int(der, pos)
+    if len(a) == 0:
+        return []
+    b = _der_read_int(der, a[1][0])
+    if len(b) == 0 or b[1][0] != len(der):
+        return []
+    out: list[int] = []
+    for v in a[0]:
+        out.append(v)
+    for v in b[0]:
+        out.append(v)
+    return out

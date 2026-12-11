@@ -1,10 +1,14 @@
 {
-  "name": "tigr-p256",
-  "description": "NIST P-256: ECDH and ECDSA.",
-  "latest": "",
-  "versions": {},
-  "imports": [
-    "p256"
-  ],
-  "verified_targets": []
+    "name":  "tigr-p256",
+    "description":  "NIST P-256 ECDH and ECDSA (RFC 6979, SEC1, DER) for Tigr.",
+    "latest":  "",
+    "versions":  {
+
+                 },
+    "imports":  [
+                    "p256"
+                ],
+    "verified_targets":  [
+
+                         ]
 }

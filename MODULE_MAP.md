@@ -1,14 +1,20 @@
-# Module map
+﻿# Module map
+
+**tigr-p256**: P-256 ECDH and ECDSA.
+
+- Distribution: `tigr-p256`. Import: `p256`.
+- Dependencies: `tigr-sha256` (`sha2.new_hasher`, `subtle.ct_eq_bytes`), `tigr-hmac` (`hmac.Hmac`).
 
 ## Capabilities
 
-Distribution `tigr-p256` exposes `import p256`.
-
-| Capability | Public API | Verified targets |
+| Task | Public API | Source owner |
 | --- | --- | --- |
+| ECDH, ECDSA, DER, key checks | see README | `p256/__init__.tg` |
+| Group arithmetic, SEC1 points | `Curve`, `Pt` | `p256/_curve.tg` |
+| Montgomery modular arithmetic | `Mont` | `p256/_mont.tg` |
 
-## Source ownership
+## Source ownership and imports
 
-## Dependencies
-
-- No import edges found.
+- `p256/__init__.tg`: `p256._curve`, `p256._mont`, `hmac`, `sha2`, `subtle`.
+- `p256/_curve.tg`: `p256._mont`.
+- `p256/_mont.tg`: no imports.

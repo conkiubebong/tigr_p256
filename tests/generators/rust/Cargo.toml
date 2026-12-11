@@ -1,0 +1,10 @@
+[package]
+name = "p256check"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+p256 = { version = "0.13", features = ["ecdsa", "ecdh"] }
+sha2 = "0.10"
+hex = "0.4"
+

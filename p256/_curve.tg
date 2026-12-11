@@ -1,0 +1,232 @@
+﻿# NIST P-256 (secp256r1) group arithmetic with the complete projective
+# formulas of Renes, Costello and Batina (2015, "Complete addition formulas
+# for prime order elliptic curves"), algorithms 4 and 6 for a = -3. They have
+# no exceptional cases, so the same code path handles doubling, the identity
+# and every other input. Scalar multiplication is a double-and-add-always
+# loop over all 256 bits with a mask select.
+
+from p256._mont import Mont, limbs_from_hex, limbs_from_bytes_be, limbs_to_bytes_be, limbs_cmp
+
+P_HEX: str = "ffffffff00000001000000000000000000000000ffffffffffffffffffffffff"
+N_HEX: str = "ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551"
+B_HEX: str = "5ac635d8aa3a93e7b3ebbd55769886bc651d06b0cc53b0f63bce3c3e27d2604b"
+GX_HEX: str = "6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296"
+GY_HEX: str = "4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5"
+
+class Pt:
+    x: list[int]
+    y: list[int]
+    z: list[int]
+
+    def __init__(self, x: list[int], y: list[int], z: list[int]) -> None:
+        self.x = x
+        self.y = y
+        self.z = z
+
+class Curve:
+    fp: Mont
+    fn: Mont
+    p_limbs: list[int]
+    n_limbs: list[int]
+    b: list[int]
+    gx: list[int]
+    gy: list[int]
+    p_minus_2: list[int]
+    p_plus_1_over_4: list[int]
+    n_minus_2: list[int]
+
+    def __init__(self) -> None:
+        self.p_limbs = limbs_from_hex(P_HEX)
+        self.n_limbs = limbs_from_hex(N_HEX)
+        self.fp = Mont(self.p_limbs)
+        self.fn = Mont(self.n_limbs)
+        self.b = self.fp.to_mont(limbs_from_hex(B_HEX))
+        self.gx = self.fp.to_mont(limbs_from_hex(GX_HEX))
+        self.gy = self.fp.to_mont(limbs_from_hex(GY_HEX))
+        self.p_minus_2 = limbs_from_hex("ffffffff00000001000000000000000000000000fffffffffffffffffffffffd")
+        self.p_plus_1_over_4 = limbs_from_hex("3fffffffc0000000400000000000000000000000400000000000000000000000")
+        self.n_minus_2 = limbs_from_hex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63254f")
+
+    def identity(self) -> Pt:
+        return Pt([0] * 9, self.fp.one, [0] * 9)
+
+    def generator(self) -> Pt:
+        return Pt(self.gx, self.gy, self.fp.one)
+
+    def affine_point(self, x: list[int], y: list[int]) -> Pt:
+        return Pt(x, y, self.fp.one)
+
+    # RCB algorithm 4: complete addition, a = -3.
+    def add(self, p: Pt, q: Pt) -> Pt:
+        f = self.fp
+        x1 = p.x
+        y1 = p.y
+        z1 = p.z
+        x2 = q.x
+        y2 = q.y
+        z2 = q.z
+        t0 = f.mul(x1, x2)
+        t1 = f.mul(y1, y2)
+        t2 = f.mul(z1, z2)
+        t3 = f.add(x1, y1)
+        t4 = f.add(x2, y2)
+        t3 = f.mul(t3, t4)
+        t4 = f.add(t0, t1)
+        t3 = f.sub(t3, t4)
+        t4 = f.add(y1, z1)
+        x3 = f.add(y2, z2)
+        t4 = f.mul(t4, x3)
+        x3 = f.add(t1, t2)
+        t4 = f.sub(t4, x3)
+        x3 = f.add(x1, z1)
+        y3 = f.add(x2, z2)
+        x3 = f.mul(x3, y3)
+        y3 = f.add(t0, t2)
+        y3 = f.sub(x3, y3)
+        z3 = f.mul(self.b, t2)
+        x3 = f.sub(y3, z3)
+        z3 = f.add(x3, x3)
+        x3 = f.add(x3, z3)
+        z3 = f.sub(t1, x3)
+        x3 = f.add(t1, x3)
+        y3 = f.mul(self.b, y3)
+        t1 = f.add(t2, t2)
+        t2 = f.add(t1, t2)
+        y3 = f.sub(y3, t2)
+        y3 = f.sub(y3, t0)
+        t1 = f.add(y3, y3)
+        y3 = f.add(t1, y3)
+        t1 = f.add(t0, t0)
+        t0 = f.add(t1, t0)
+        t0 = f.sub(t0, t2)
+        t1 = f.mul(t4, y3)
+        t2 = f.mul(t0, y3)
+        y3 = f.mul(x3, z3)
+        y3 = f.add(y3, t2)
+        x3 = f.mul(t3, x3)
+        x3 = f.sub(x3, t1)
+        z3 = f.mul(t4, z3)
+        t1 = f.mul(t3, t0)
+        z3 = f.add(z3, t1)
+        return Pt(x3, y3, z3)
+
+    # RCB algorithm 6: complete doubling, a = -3.
+    def double(self, p: Pt) -> Pt:
+        f = self.fp
+        x = p.x
+        y = p.y
+        z = p.z
+        t0 = f.mul(x, x)
+        t1 = f.mul(y, y)
+        t2 = f.mul(z, z)
+        t3 = f.mul(x, y)
+        t3 = f.add(t3, t3)
+        z3 = f.mul(x, z)
+        z3 = f.add(z3, z3)
+        y3 = f.mul(self.b, t2)
+        y3 = f.sub(y3, z3)
+        x3 = f.add(y3, y3)
+        y3 = f.add(x3, y3)
+        x3 = f.sub(t1, y3)
+        y3 = f.add(t1, y3)
+        y3 = f.mul(x3, y3)
+        x3 = f.mul(x3, t3)
+        t3 = f.add(t2, t2)
+        t2 = f.add(t2, t3)
+        z3 = f.mul(self.b, z3)
+        z3 = f.sub(z3, t2)
+        z3 = f.sub(z3, t0)
+        t3 = f.add(z3, z3)
+        z3 = f.add(z3, t3)
+        t3 = f.add(t0, t0)
+        t0 = f.add(t3, t0)
+        t0 = f.sub(t0, t2)
+        t0 = f.mul(t0, z3)
+        y3 = f.add(y3, t0)
+        t0 = f.mul(y, z)
+        t0 = f.add(t0, t0)
+        z3 = f.mul(t0, z3)
+        x3 = f.sub(x3, z3)
+        z3 = f.mul(t0, t1)
+        z3 = f.add(z3, z3)
+        z3 = f.add(z3, z3)
+        return Pt(x3, y3, z3)
+
+    def select_point(self, flag: int, a: Pt, b: Pt) -> Pt:
+        f = self.fp
+        return Pt(f.select(flag, a.x, b.x), f.select(flag, a.y, b.y), f.select(flag, a.z, b.z))
+
+    # k * P for a 32-byte big-endian scalar k. Same work for every k.
+    def scalar_mult(self, k: list[int], p: Pt) -> Pt:
+        acc = self.identity()
+        i = 255
+        while i >= 0:
+            acc = self.double(acc)
+            t = self.add(acc, p)
+            bit = (k[31 - (i >> 3)] >> (i & 7)) & 1
+            acc = self.select_point(bit, acc, t)
+            i = i - 1
+        return acc
+
+    def is_infinity(self, p: Pt) -> int:
+        return self.fp.is_zero(p.z)
+
+    # Affine coordinates as two 32-byte lists, or ([], []) at infinity.
+    def to_affine_bytes(self, p: Pt) -> list[list[int]]:
+        if self.is_infinity(p) == 1:
+            return [[], []]
+        f = self.fp
+        zi = f.pow_public(p.z, self.p_minus_2)
+        x = f.from_mont(f.mul(p.x, zi))
+        y = f.from_mont(f.mul(p.y, zi))
+        return [limbs_to_bytes_be(x, 32), limbs_to_bytes_be(y, 32)]
+
+    # Is (x, y) (Montgomery form) on y^2 = x^3 - 3x + b ?
+    def on_curve(self, x: list[int], y: list[int]) -> bool:
+        f = self.fp
+        lhs = f.sq(y)
+        x3 = f.mul(f.sq(x), x)
+        three_x = f.add(f.add(x, x), x)
+        rhs = f.add(f.sub(x3, three_x), self.b)
+        return f.eq(lhs, rhs) == 1
+
+    # Decode a SEC1 point (65 bytes 04||X||Y, or 33 bytes 02/03||X). Public
+    # data, so it may branch. Returns None-like: ok flag and the point.
+    def decode_point(self, data: list[int]) -> list[Pt]:
+        out: list[Pt] = []
+        f = self.fp
+        if len(data) == 65 and data[0] == 4:
+            xl = limbs_from_bytes_be(data[1:33])
+            yl = limbs_from_bytes_be(data[33:65])
+            if limbs_cmp(xl, self.p_limbs) >= 0 or limbs_cmp(yl, self.p_limbs) >= 0:
+                return out
+            x = f.to_mont(xl)
+            y = f.to_mont(yl)
+            if self.on_curve(x, y):
+                out.append(self.affine_point(x, y))
+            return out
+        if len(data) == 33 and (data[0] == 2 or data[0] == 3):
+            xl = limbs_from_bytes_be(data[1:33])
+            if limbs_cmp(xl, self.p_limbs) >= 0:
+                return out
+            x = f.to_mont(xl)
+            x3 = f.mul(f.sq(x), x)
+            three_x = f.add(f.add(x, x), x)
+            rhs = f.add(f.sub(x3, three_x), self.b)
+            y = f.pow_public(rhs, self.p_plus_1_over_4)
+            if f.eq(f.sq(y), rhs) == 0:
+                return out
+            yb = limbs_to_bytes_be(f.from_mont(y), 32)
+            if (yb[31] & 1) != (data[0] & 1):
+                y = f.neg(y)
+            out.append(self.affine_point(x, y))
+        return out
+
+    def encode_point(self, p: Pt) -> list[int]:
+        xy = self.to_affine_bytes(p)
+        out: list[int] = [4]
+        for b in xy[0]:
+            out.append(b)
+        for b in xy[1]:
+            out.append(b)
+        return out

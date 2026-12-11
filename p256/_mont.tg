@@ -1,0 +1,258 @@
+﻿# Montgomery modular arithmetic for a modulus of up to 270 bits, as 9 limbs of
+# 30 bits. Every operation takes the same steps whatever the values are: carries
+# are propagated through all limbs and the final "subtract the modulus if
+# needed" is a mask select, never a branch. Only the (public) exponent loops in
+# `pow_public` branch.
+
+LIMBS: int = 9
+W: int = 30
+LMASK: int = 0x3FFFFFFF
+
+def limbs_from_hex(h: str) -> list[int]:
+    out = [0] * 9
+    pos = 0
+    i = len(h) - 1
+    while i >= 0:
+        o = ord(h[i])
+        v = 0
+        if o >= 48 and o <= 57:
+            v = o - 48
+        elif o >= 97 and o <= 102:
+            v = o - 87
+        else:
+            v = o - 55
+        b = 0
+        while b < 4:
+            bit = (v >> b) & 1
+            p = pos + b
+            out[p // 30] = out[p // 30] | (bit << (p % 30))
+            b = b + 1
+        pos = pos + 4
+        i = i - 1
+    return out
+
+def limbs_from_bytes_be(data: list[int]) -> list[int]:
+    out = [0] * 9
+    n = len(data)
+    i = 0
+    while i < n * 8:
+        byte = data[n - 1 - (i >> 3)]
+        bit = (byte >> (i & 7)) & 1
+        out[i // 30] = out[i // 30] | (bit << (i % 30))
+        i = i + 1
+    return out
+
+def limbs_to_bytes_be(a: list[int], nbytes: int) -> list[int]:
+    out = [0] * nbytes
+    i = 0
+    while i < nbytes * 8:
+        bit = (a[i // 30] >> (i % 30)) & 1
+        out[nbytes - 1 - (i >> 3)] = out[nbytes - 1 - (i >> 3)] | (bit << (i & 7))
+        i = i + 1
+    return out
+
+# Public-value comparison helpers (used only at setup and for public data).
+def limbs_cmp(a: list[int], b: list[int]) -> int:
+    i = 8
+    while i >= 0:
+        if a[i] > b[i]:
+            return 1
+        if a[i] < b[i]:
+            return -1
+        i = i - 1
+    return 0
+
+class Mont:
+    n: list[int]
+    ninv: int
+    one: list[int]
+    r2: list[int]
+
+    def __init__(self, modulus: list[int]) -> None:
+        self.n = []
+        for v in modulus:
+            self.n.append(v)
+        m0 = modulus[0]
+        inv = m0
+        i = 0
+        while i < 6:
+            inv = (inv * (2 - ((m0 * inv) & 0x3FFFFFFF))) & 0x3FFFFFFF
+            i = i + 1
+        self.ninv = (0 - inv) & 0x3FFFFFFF
+        # R mod n and R^2 mod n by repeated doubling of 1 (setup only).
+        x = [0] * 9
+        x[0] = 1
+        k = 0
+        while k < 540:
+            x = self._double_mod(x)
+            if k == 269:
+                self.one = x
+            k = k + 1
+        self.r2 = x
+
+    def _double_mod(self, a: list[int]) -> list[int]:
+        out = [0] * 9
+        c = 0
+        i = 0
+        while i < 9:
+            v = a[i] * 2 + c
+            out[i] = v & 0x3FFFFFFF
+            c = v >> 30
+            i = i + 1
+        # c is 0 here because the modulus is below 2**269
+        if limbs_cmp(out, self.n) >= 0:
+            out = self._sub_raw(out, self.n)
+        return out
+
+    def _sub_raw(self, a: list[int], b: list[int]) -> list[int]:
+        out = [0] * 9
+        borrow = 0
+        i = 0
+        while i < 9:
+            v = a[i] - b[i] - borrow
+            borrow = (v >> 63) & 1
+            out[i] = v & 0x3FFFFFFF
+            i = i + 1
+        return out
+
+    # Return a - b mod n for a, b < n, without branching on the values.
+    def sub(self, a: list[int], b: list[int]) -> list[int]:
+        out = [0] * 9
+        borrow = 0
+        i = 0
+        while i < 9:
+            v = a[i] - b[i] - borrow
+            borrow = (v >> 63) & 1
+            out[i] = v & 0x3FFFFFFF
+            i = i + 1
+        mask = 0 - borrow
+        c = 0
+        i = 0
+        while i < 9:
+            v = out[i] + (self.n[i] & mask) + c
+            out[i] = v & 0x3FFFFFFF
+            c = v >> 30
+            i = i + 1
+        return out
+
+    def add(self, a: list[int], b: list[int]) -> list[int]:
+        s = [0] * 9
+        c = 0
+        i = 0
+        while i < 9:
+            v = a[i] + b[i] + c
+            s[i] = v & 0x3FFFFFFF
+            c = v >> 30
+            i = i + 1
+        return self._reduce_once(s, c)
+
+    # s + c*2^270 is in [0, 2n): subtract n when it is >= n.
+    def _reduce_once(self, s: list[int], top: int) -> list[int]:
+        d = [0] * 9
+        borrow = 0
+        i = 0
+        while i < 9:
+            v = s[i] - self.n[i] - borrow
+            borrow = (v >> 63) & 1
+            d[i] = v & 0x3FFFFFFF
+            i = i + 1
+        # use d when there was no borrow, or when the top carry was set
+        use_d = (1 - borrow) | top
+        mask = 0 - use_d
+        out = [0] * 9
+        i = 0
+        while i < 9:
+            out[i] = (d[i] & mask) | (s[i] & (mask ^ -1))
+            i = i + 1
+        return out
+
+    def neg(self, a: list[int]) -> list[int]:
+        return self.sub([0] * 9, a)
+
+    def mul(self, a: list[int], b: list[int]) -> list[int]:
+        t = [0] * 11
+        nn = self.n
+        i = 0
+        while i < 9:
+            ai = a[i]
+            c = 0
+            j = 0
+            while j < 9:
+                v = t[j] + ai * b[j] + c
+                t[j] = v & 0x3FFFFFFF
+                c = v >> 30
+                j = j + 1
+            v = t[9] + c
+            t[9] = v & 0x3FFFFFFF
+            t[10] = v >> 30
+            m = (t[0] * self.ninv) & 0x3FFFFFFF
+            v = t[0] + m * nn[0]
+            c = v >> 30
+            j = 1
+            while j < 9:
+                v = t[j] + m * nn[j] + c
+                t[j - 1] = v & 0x3FFFFFFF
+                c = v >> 30
+                j = j + 1
+            v = t[9] + c
+            t[8] = v & 0x3FFFFFFF
+            c = v >> 30
+            t[9] = t[10] + c
+            i = i + 1
+        r = [t[0], t[1], t[2], t[3], t[4], t[5], t[6], t[7], t[8]]
+        return self._reduce_once(r, t[9])
+
+    def sq(self, a: list[int]) -> list[int]:
+        return self.mul(a, a)
+
+    def to_mont(self, a: list[int]) -> list[int]:
+        return self.mul(a, self.r2)
+
+    def from_mont(self, a: list[int]) -> list[int]:
+        one = [0] * 9
+        one[0] = 1
+        return self.mul(a, one)
+
+    # 1 when a == b (both reduced), else 0, in constant time.
+    def eq(self, a: list[int], b: list[int]) -> int:
+        acc = 0
+        i = 0
+        while i < 9:
+            acc = acc | (a[i] ^ b[i])
+            i = i + 1
+        return 1 ^ (((acc | (0 - acc)) >> 63) & 1)
+
+    def is_zero(self, a: list[int]) -> int:
+        acc = 0
+        i = 0
+        while i < 9:
+            acc = acc | a[i]
+            i = i + 1
+        return 1 ^ (((acc | (0 - acc)) >> 63) & 1)
+
+    # b when flag == 1, a when flag == 0.
+    def select(self, flag: int, a: list[int], b: list[int]) -> list[int]:
+        mask = 0 - flag
+        out = [0] * 9
+        i = 0
+        while i < 9:
+            out[i] = (b[i] & mask) | (a[i] & (mask ^ -1))
+            i = i + 1
+        return out
+
+    # a^e for a PUBLIC exponent e given as limbs (square and multiply from the top).
+    def pow_public(self, a: list[int], e: list[int]) -> list[int]:
+        r = self.one
+        started = False
+        bit = 269
+        while bit >= 0:
+            if started:
+                r = self.sq(r)
+            if ((e[bit // 30] >> (bit % 30)) & 1) == 1:
+                if started:
+                    r = self.mul(r, a)
+                else:
+                    r = a
+                    started = True
+            bit = bit - 1
+        return r

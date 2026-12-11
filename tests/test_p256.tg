@@ -1,0 +1,73 @@
+# P-256 tests: RFC 6979 A.2.5, ECDH/ECDSA differential vectors (Go crypto/ecdh and
+# crypto/ecdsa, RustCrypto p256), RFC 6979 signatures from RustCrypto, invalid input.
+# Run from the repository root with tigr-sha256 and tigr-hmac checked out beside it:
+#   daomai build tests/test_p256.tg --path . --path tests --path ../tigr-sha256 --path ../tigr-hmac --release -o t.exe
+from support import Checker, unhex, tohex, read_lines
+from p256 import public_key, public_key_compressed, parse_public_key, ecdh, ecdsa_sign, ecdsa_verify, ecdsa_sign_with_nonce, sig_to_der, sig_from_der, is_valid_private_key
+
+c = Checker()
+
+# RFC 6979 A.2.5 (P-256, SHA-256, message "sample")
+x = unhex("c9afa9d845ba75166b5c215767b1d6934e50c3db36e89b127b8a622b120f6721")
+pub = public_key(x)
+c.eq("6979 pub", tohex(pub), "0460fed4ba255a9d31c961eb74c6356d68c049b8923b61fa6ce669622e60f29fb67903fe1008b8bc99a41ae9e95628bc64f2f1b20c2d7e9f5177a3c294d4462299")
+d_sample = unhex("af2bdbe1aa9b6ec1e2ade1d694f41fc71a831d0268e9891562113d8a62add1bf")
+sig = ecdsa_sign(x, d_sample)
+c.eq("6979 sample sig", tohex(sig), "efd48b2aacb6a8fd1140dd9cd45e81d69d2c877b56aaf991c34d0ea84eaf3716f7cb1c942d657c41d436c7a1b6e29f65f3e900dbb9aff4064dc4ab2f843acda8")
+c.check("6979 verify", ecdsa_verify(pub, d_sample, sig))
+c.eq("6979 nonce", tohex(ecdsa_sign_with_nonce(x, d_sample, unhex("a6e3c57dd01abe90086538398355dd4c3b17aa873382b0f24d6129493d8aad60"))), tohex(sig))
+c.check("compressed key parses", tohex(parse_public_key(public_key_compressed(x))) == tohex(pub))
+c.eq("compressed prefix", tohex(public_key_compressed(x)[0:1]), "03")
+
+# DER round trip
+der = sig_to_der(sig)
+c.check("der round trip", sig_from_der(der) == sig)
+c.check("der garbage", len(sig_from_der([0x30, 3, 2, 1, 1])) == 0 and len(sig_from_der([])) == 0)
+small: list[int] = [0] * 31
+small.append(1)
+both = small + small
+c.eq("der small ints", tohex(sig_to_der(both)), "3006020101020101")
+c.check("der small round trip", sig_from_der(sig_to_der(both)) == both)
+
+# invalid input
+bad_priv = False
+try:
+    public_key([0] * 32)
+except ValueError:
+    bad_priv = True
+c.check("zero private key rejected", bad_priv)
+c.check("n is not a valid private key", not is_valid_private_key(unhex("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551")))
+bad_pub = False
+try:
+    ecdh(x, [4] + [1] * 64)
+except ValueError:
+    bad_pub = True
+c.check("off-curve point rejected", bad_pub)
+c.check("verify rejects bad length", not ecdsa_verify(pub, d_sample, [1, 2, 3]))
+c.check("verify rejects r = 0", not ecdsa_verify(pub, d_sample, [0] * 64))
+tampered = sig[0:]
+tampered[40] = tampered[40] ^ 1
+c.check("verify rejects tampered", not ecdsa_verify(pub, d_sample, tampered))
+c.check("verify rejects wrong digest", not ecdsa_verify(pub, unhex("00" * 32), sig))
+
+n = 0
+for line in read_lines("tests/vectors/p256.txt"):
+    f = line.split("\t")
+    ok = False
+    if f[0] == "pub":
+        ok = tohex(public_key(unhex(f[1]))) == f[2]
+    if f[0] == "ecdh":
+        ok = tohex(ecdh(unhex(f[1]), unhex(f[2]))) == f[3]
+    if f[0] == "verify":
+        ok = ecdsa_verify(unhex(f[1]), unhex(f[2]), unhex(f[3])) == (f[4] == "1")
+    c.check("go vector " + str(n) + " " + f[0], ok)
+    n = n + 1
+for line in read_lines("tests/vectors/p256_rfc6979.txt"):
+    f = line.split("\t")
+    got = tohex(ecdsa_sign(unhex(f[1]), unhex(f[2])))
+    c.check("rust rfc6979 " + str(n), got == f[3])
+    n = n + 1
+print("differential vectors: " + str(n))
+
+import sys
+sys.exit(c.finish())
