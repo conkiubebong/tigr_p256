@@ -1,4 +1,4 @@
-﻿# Module map
+# Module map
 
 **tigr-p256**: P-256 ECDH and ECDSA.
 
@@ -9,7 +9,7 @@
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
-| ECDH, ECDSA, DER, key checks | see README | `p256/__init__.tg` |
+| ECDH, ECDSA, DER, key checks | see [docs](docs/README.md) | `p256/__init__.tg` |
 | Group arithmetic, SEC1 points | `Curve`, `Pt` | `p256/_curve.tg` |
 | Montgomery modular arithmetic | `Mont` | `p256/_mont.tg` |
 

@@ -1,5 +1,5 @@
-﻿# Time of P-256 operations.
-#   daomai build benchmarks/bench_p256.tg --path . --path ../tigr-sha256 --path ../tigr-hmac --release -o bench.exe
+# Time of P-256 operations.
+#   daomai build tests/benchmarks/bench_p256.tg --path . --path ../tigr-sha256 --path ../tigr-hmac --release -o bench.exe
 import time
 from p256 import public_key, ecdh, ecdsa_sign, ecdsa_verify
 
