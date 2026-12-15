@@ -1,6 +1,6 @@
 # Testing
 
-Check out `tigr-sha256` and `tigr-hmac` beside this repository, then run:
+Check out `tigr_sha256` and `tigr_hmac` beside this repository, then run:
 
 ```sh
 powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1
@@ -20,5 +20,5 @@ The vector generators are in `tests/generators/` in the repository.
 `tests/benchmarks/bench_p256.tg` times public key generation, ECDH, signing and verification:
 
 ```sh
-daomai build tests/benchmarks/bench_p256.tg --path . --path ../tigr-sha256 --path ../tigr-hmac --release -o bench.exe
+daomai build tests/benchmarks/bench_p256.tg --path . --path ../tigr_sha256 --path ../tigr_hmac --release -o bench.exe
 ```

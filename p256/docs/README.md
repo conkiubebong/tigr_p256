@@ -1,4 +1,4 @@
-# tigr-p256 documentation
+# tigr_p256 documentation
 
 - [Keys and ECDH](keys-and-ecdh.md): private keys, public key encodings, shared secrets.
 - [Signatures](signatures.md): ECDSA signing, verification, DER.

@@ -1,9 +1,9 @@
 # Module map
 
-**tigr-p256**: P-256 ECDH and ECDSA.
+**tigr_p256**: P-256 ECDH and ECDSA.
 
-- Distribution: `tigr-p256`. Import: `p256`.
-- Dependencies: `tigr-sha256` (`sha2.new_hasher`, `subtle.ct_eq_bytes`), `tigr-hmac` (`hmac.Hmac`).
+- Distribution: `tigr_p256`. Import: `p256`.
+- Dependencies: `tigr_sha256` (`sha2.new_hasher`, `subtle.ct_eq_bytes`), `tigr_hmac` (`hmac.Hmac`).
 
 ## Capabilities
 

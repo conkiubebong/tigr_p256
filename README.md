@@ -1,14 +1,14 @@
-﻿# tigr-p256
+﻿# tigr_p256
 
 NIST P-256 (secp256r1) for Tigr: ECDH key agreement and ECDSA signatures, with SEC1 point and DER signature encoding. Verified targets: Windows x64 and Linux x64.
 
 ## Install
 
 ```sh
-daomai install tigr-p256
+daomai install tigr_p256
 ```
 
-It depends on `tigr-sha256` and `tigr-hmac`.
+It depends on `tigr_sha256` and `tigr_hmac`.
 
 ## Quick start
 

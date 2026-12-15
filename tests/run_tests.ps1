@@ -8,7 +8,7 @@ $parent = Split-Path $root -Parent
 $failed = 0
 foreach ($t in 'test_p256') {
     $exe = Join-Path ([IO.Path]::GetTempPath()) "$t-$PID.exe"
-    & $Daomai build "tests/$t.tg" --path . --path tests --path (Join-Path $parent 'tigr-sha256') --path (Join-Path $parent 'tigr-hmac') --release -o $exe
+    & $Daomai build "tests/$t.tg" --path . --path tests --path (Join-Path $parent 'tigr_sha256') --path (Join-Path $parent 'tigr_hmac') --release -o $exe
     if ($LASTEXITCODE -ne 0) { $failed++; continue }
     & $exe
     if ($LASTEXITCODE -ne 0) { $failed++ }
