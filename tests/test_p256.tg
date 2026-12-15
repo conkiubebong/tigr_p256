@@ -1,7 +1,7 @@
 # P-256 tests: RFC 6979 A.2.5, ECDH/ECDSA differential vectors (Go crypto/ecdh and
 # crypto/ecdsa, RustCrypto p256), RFC 6979 signatures from RustCrypto, invalid input.
-# Run from the repository root with tigr-sha256 and tigr-hmac checked out beside it:
-#   daomai build tests/test_p256.tg --path . --path tests --path ../tigr-sha256 --path ../tigr-hmac --release -o t.exe
+# Run from the repository root with tigr_sha256 and tigr_hmac checked out beside it:
+#   daomai build tests/test_p256.tg --path . --path tests --path ../tigr_sha256 --path ../tigr_hmac --release -o t.exe
 from support import Checker, unhex, tohex, read_lines
 from p256 import public_key, public_key_compressed, parse_public_key, ecdh, ecdsa_sign, ecdsa_verify, ecdsa_sign_with_nonce, sig_to_der, sig_from_der, is_valid_private_key
 

@@ -1,6 +1,10 @@
 {
   "name": "tigr_p256",
   "description": "NIST P-256 ECDH and ECDSA (RFC 6979, SEC1, DER) for Tigr.",
+  "summary": "NIST P-256 (secp256r1) ECDH key agreement and ECDSA signing/verification with RFC 6979 nonces, SEC1 points and DER signatures.",
+  "domain": "crypto",
+  "use_when": "Use it for ECDSA or ECDH over P-256; for P-384 verification use tigr_p384, for Curve25519 use tigr_x25519.",
+  "keywords": ["p256", "secp256r1", "prime256v1", "ecdsa", "ecdh", "rfc 6979", "sec1", "elliptic curve"],
   "latest": "v0.2.0",
   "versions": {
     "v0.1.0": {
