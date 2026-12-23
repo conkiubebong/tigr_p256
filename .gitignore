@@ -5,3 +5,4 @@ __tgcache__/
 *.zip
 tests/generators/rust/target/
 
+modules/
