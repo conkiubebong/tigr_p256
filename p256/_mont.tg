@@ -83,10 +83,12 @@ class Mont:
         x = [0] * 9
         x[0] = 1
         k = 0
+        while k < 270:
+            x = self._double_mod(x)
+            k = k + 1
+        self.one = x
         while k < 540:
             x = self._double_mod(x)
-            if k == 269:
-                self.one = x
             k = k + 1
         self.r2 = x
 
