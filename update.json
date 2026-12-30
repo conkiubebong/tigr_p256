@@ -14,7 +14,7 @@
     "sec1",
     "elliptic curve"
   ],
-  "latest": "v0.2.1",
+  "latest": "v0.2.2",
   "versions": {
     "v0.1.0": {
       "url": "https://github.com/conkiubebong/tigr-p256/releases/download/v0.1.0/tigr-p256-v0.1.0.zip",
@@ -38,6 +38,15 @@
       "url": "https://github.com/conkiubebong/tigr_p256/releases/download/v0.2.1/tigr_p256-v0.2.1.zip",
       "sha256": "40e6ae560e354255ef2aa05bdc58fd33b15acbd8e1e90871b8ae093ae6fec01a",
       "date": "2026-12-15",
+      "dependencies": {
+        "tigr_hmac": "v0.2.1",
+        "tigr_sha256": "v0.4.0"
+      }
+    },
+    "v0.2.2": {
+      "url": "https://github.com/conkiubebong/tigr_p256/releases/download/v0.2.2/tigr_p256-v0.2.2.zip",
+      "sha256": "904057a3a7fbf90f998402a57471d03c5863a89a83a49f3c6cadd4e385b6e37e",
+      "date": "2026-12-30",
       "dependencies": {
         "tigr_hmac": "v0.2.1",
         "tigr_sha256": "v0.4.0"
