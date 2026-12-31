@@ -92,6 +92,13 @@ def _mod_n_bytes(b32: list[int]) -> list[int]:
     fn = CURVE.fn
     return limbs_to_bytes_be(fn.from_mont(fn.to_mont(limbs_from_bytes_be(b32))), 32)
 
+# HMAC of `data` under `key`. The Hmac stays in a local: DaoMai (0.2.71) never
+# frees a temporary receiver that holds class fields, so `Hmac(..).mac(..)`
+# leaks on every call.
+def _mac(hash_name: str, key: list[int], data: list[int]) -> list[int]:
+    keyed = Hmac(hash_name, key)
+    return keyed.mac(data)
+
 # RFC 6979 section 3.2 with the hash `hash_name` for HMAC (qlen = 256).
 def _rfc6979_k(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
     hlen = new_hasher(hash_name).digest_size
@@ -112,8 +119,8 @@ def _rfc6979_k(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
         msg.append(b)
     for b in h1:
         msg.append(b)
-    k = Hmac(hash_name, k).mac(msg)
-    v = Hmac(hash_name, k).mac(v)
+    k = _mac(hash_name, k, msg)
+    v = _mac(hash_name, k, v)
     msg = []
     for b in v:
         msg.append(b)
@@ -122,12 +129,12 @@ def _rfc6979_k(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
         msg.append(b)
     for b in h1:
         msg.append(b)
-    k = Hmac(hash_name, k).mac(msg)
-    v = Hmac(hash_name, k).mac(v)
+    k = _mac(hash_name, k, msg)
+    v = _mac(hash_name, k, v)
     while True:
         t: list[int] = []
         while len(t) < 32:
-            v = Hmac(hash_name, k).mac(v)
+            v = _mac(hash_name, k, v)
             for b in v:
                 t.append(b)
         cand = _digest_to_scalar_bytes(t)
@@ -137,8 +144,8 @@ def _rfc6979_k(priv: list[int], digest: list[int], hash_name: str) -> list[int]:
         for b in v:
             msg.append(b)
         msg.append(0)
-        k = Hmac(hash_name, k).mac(msg)
-        v = Hmac(hash_name, k).mac(v)
+        k = _mac(hash_name, k, msg)
+        v = _mac(hash_name, k, v)
 
 def ecdsa_sign_with_nonce(priv: list[int], digest: list[int], nonce: list[int]) -> list[int]:
     # Sign with a caller-chosen nonce k (32 bytes, 1 .. n-1). A nonce must be
